@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>hitoko</title>
+<style>
+:root{
+--bg:#f5f8fb;--card:#fff;--main:#7f9fb3;--main-dark:#69889c;
+--accent:#d7e4ed;--text:#4a5560;--sub:#7d8891;
+--buy:#8bb39a;--skip:#d4a0a0;--border:#e5edf2;
+}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);font-family:sans-serif;color:var(--text);padding:14px;max-width:800px;margin:auto}
+h1{text-align:center;color:var(--main-dark)} .card{background:var(--card);padding:16px;border-radius:16px;margin:12px 0;box-shadow:0 2px 8px rgba(0,0,0,.05)}
+input,textarea,select{width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0}
+button{border:none;border-radius:10px;padding:10px 12px;cursor:pointer}
+.primary{width:100%;background:var(--main);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.stat{text-align:center;background:#fafcff;padding:10px;border-radius:10px;border:1px solid var(--border)}
+.big{font-size:24px;font-weight:bold}
+.item{border:1px solid var(--border);padding:12px;border-radius:12px;margin:10px 0}
+.actions{display:flex;gap:8px;margin-top:10px}
+.buy{background:var(--buy);color:#fff;flex:1}.skip{background:var(--skip);color:#fff;flex:1}
+.badge{padding:4px 8px;border-radius:20px;font-size:12px}
+</style>
+</head>
+<body>
+<h1>🌿 hitoko</h1>
+
+<div class="card">
+<h3>欲しいもの登録</h3>
+<input id="name" placeholder="商品名">
+<input id="category" placeholder="カテゴリ">
+<input id="price" type="number" placeholder="価格">
+<textarea id="reason" placeholder="欲しい理由"></textarea>
+<select id="stars">
+<option value="1">★</option><option value="2">★★</option>
+<option value="3" selected>★★★</option><option value="4">★★★★</option>
+<option value="5">★★★★★</option>
+</select>
+<button class="primary" onclick="addItem()">登録する</button>
+</div>
+
+<div class="card">
+<div>お守りメッセージ</div>
+<div id="quote"></div>
+</div>
+
+<div class="card">
+<h3>集計</h3>
+<div class="grid">
+<div class="stat">待機中<div id="w" class="big">0</div></div>
+<div class="stat">購入済<div id="p" class="big">0</div></div>
+<div class="stat">見送り<div id="s" class="big">0</div></div>
+<div class="stat">守れたお金<div id="m" class="big">0円</div></div>
+</div>
+</div>
+
+<div class="card">
+<select id="sort" onchange="render()">
+<option value="new">登録順</option>
+<option value="price">価格順</option>
+<option value="due">待機終了順</option>
+</select>
+<div id="list"></div>
+</div>
+
+<div class="card"><h3>カテゴリ別集計</h3><div id="cats"></div></div>
+<div class="card"><h3>月別レポート</h3><div id="month"></div></div>
+<div class="card"><h3>欲しい度分析</h3><div id="rate"></div></div>
+
+<script>
+const KEY='hitoko_data';
+const quotes=[
+'7日後でも欲しかったら、ご縁かも😊',
+'買わない自由もあるよ🌿',
+'今あるもので代用できないかな？',
+'心の余白も大切な資産。'
+];
+document.getElementById('quote').textContent=quotes[Math.floor(Math.random()*quotes.length)];
+
+const load=()=>JSON.parse(localStorage.getItem(KEY)||'[]');
+const save=d=>localStorage.setItem(KEY,JSON.stringify(d));
+
+function addItem(){
+const n=document.getElementById('name').value.trim(); if(!n) return alert('商品名を入力してください');
+const data=load();
+data.unshift({id:Date.now(),name:n,category:document.getElementById('category').value,price:+document.getElementById('price').value||0,
+reason:document.getElementById('reason').value,stars:+document.getElementById('stars').value,createdAt:new Date().toISOString(),
+status:'waiting'});
+save(data);
+document.querySelectorAll('input,textarea').forEach(e=>e.value='');
+render();
+}
+const days=d=>Math.floor((Date.now()-new Date(d))/(1000*60*60*24));
+function update(id,status){
+let d=load(); let x=d.find(i=>i.id===id); if(x)x.status=status; save(d); render();
+}
+function farm(n){return n<=2?'🌱':n<=5?'🌿':'🌳';}
+
+function render(){
+let d=load();
+const sort=document.getElementById('sort').value;
+if(sort==='price') d.sort((a,b)=>b.price-a.price);
+if(sort==='due') d.sort((a,b)=>(7-days(b.createdAt))-(7-days(a.createdAt)));
+
+let w=0,p=0,s=0,m=0,list='';
+const cat={}; const starsStat={};
+
+d.forEach(i=>{
+if(i.status!=='waiting' && days(i.createdAt)>30) return;
+
+cat[i.category]=(cat[i.category]||0)+1;
+starsStat[i.stars]=starsStat[i.stars]||{t:0,b:0};
+starsStat[i.stars].t++;
+if(i.status==='purchased') starsStat[i.stars].b++;
+
+if(i.status==='waiting') w++;
+if(i.status==='purchased') p++;
+if(i.status==='skipped'){s++;m+=i.price;}
+
+const age=days(i.createdAt);
+let actions='';
+if(i.status==='waiting'){
+if(age<7) actions=`あと${7-age}日待ってみよう😊`;
+else actions=`<div class="actions"><button class="buy" onclick="update(${i.id},'purchased')">購入した</button><button class="skip" onclick="update(${i.id},'skipped')">見送った</button></div>`;
+}else{
+actions=i.status==='purchased'?'✅購入済み':'🌸見送り';
+}
+
+list+=`<div class="item">
+<b>${farm(age)} ${i.name}</b><br>
+カテゴリ:${i.category||'-'}<br>
+価格:${i.price.toLocaleString()}円<br>
+欲しい度:${'★'.repeat(i.stars)}<br>
+${i.reason||''}<br><br>${actions}
+</div>`;
+});
+
+document.getElementById('list').innerHTML=list||'データなし';
+wEl.textContent=w;
+}
+const wEl=document.getElementById('w');
+
+function updateStats(){
+const d=load();
+let w=0,p=0,s=0,m=0;
+d.forEach(i=>{if(i.status==='waiting')w++; if(i.status==='purchased')p++; if(i.status==='skipped'){s++;m+=i.price;}});
+document.getElementById('w').textContent=w;
+document.getElementById('p').textContent=p;
+document.getElementById('s').textContent=s;
+document.getElementById('m').textContent=m.toLocaleString()+'円';
+
+const cat={}; d.forEach(i=>cat[i.category||'未分類']=(cat[i.category||'未分類']||0)+1);
+document.getElementById('cats').innerHTML=Object.entries(cat).map(([k,v])=>`${k}: ${v}件`).join('<br>');
+
+const now=new Date(); const ym=now.getFullYear()+'年'+(now.getMonth()+1)+'月';
+document.getElementById('month').innerHTML=`${ym}<br>登録:${d.length}件<br>購入:${p}件<br>見送り:${s}件`;
+
+let r='';
+for(let i=1;i<=5;i++){
+const t=d.filter(x=>x.stars===i).length;
+const b=d.filter(x=>x.stars===i&&x.status==='purchased').length;
+const rate=t?Math.round(b/t*100):0;
+r+=`${'★'.repeat(i)} 購入率 ${rate}%<br>`;
+}
+document.getElementById('rate').innerHTML=r;
+}
+const oldRender=render;
+render=function(){oldRender();updateStats();}
+render();
+</script>
+</body></html>
